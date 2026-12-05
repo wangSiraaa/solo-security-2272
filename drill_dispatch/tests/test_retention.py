@@ -252,6 +252,26 @@ class RetentionSafetyTest(unittest.TestCase):
         with self.assertRaises(RegistryError):
             officer.ingest_service_receipts("prod", "vault-main")
 
+    def test_git_worktree_lifecycle_and_readonly_cleanup(self) -> None:
+        # 独立临时仓库：提交打 tag -> 只读工作树 -> 可被强制清理重建成新树
+        from drill_dispatch.retention import GitArchive
+        repo = os.path.join(self.root, "case_repo")
+        wt_parent = os.path.join(self.root, "worktrees")
+        os.makedirs(os.path.join(repo, "snap"))
+        with open(os.path.join(repo, "snap", "f.txt"), "w") as f:
+            f.write("清退前内容")
+        ga = GitArchive(repo, wt_parent)
+        ga.init()
+        ga.commit_and_tag("pre", "快照", add_path=".")
+        path = ga.add_readonly_worktree("pre", "old")
+        self.assertTrue(os.path.exists(os.path.join(path, "snap", "f.txt")))
+        self.assertFalse(os.access(os.path.join(path, "snap", "f.txt"), os.W_OK))
+        # 强制清理只读树后，同名工作树可重新检出（重放不卡壳）
+        ga.remove_worktree("old")
+        self.assertFalse(os.path.exists(path))
+        again = ga.add_readonly_worktree("pre", "old")
+        self.assertTrue(os.path.exists(os.path.join(again, "snap", "f.txt")))
+
 
 if __name__ == "__main__":
     unittest.main()

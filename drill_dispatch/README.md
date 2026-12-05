@@ -10,7 +10,7 @@
 # 端到端演练（38 条断言，覆盖题面全部场景）
 python3 drill_dispatch/demo.py
 
-# 清退与出证端到端演练（51 条断言，见下文「清退演练」）
+# 清退与出证端到端演练（52 条断言，见下文「清退演练」）
 python3 drill_dispatch/demo_retention.py
 
 # 安全不变量单元测试
@@ -181,8 +181,8 @@ TEST 1/2 向量做字节级核对。密钥 32 字节种子，公钥随每个凭�
 | `credentials.py` | 查档柜：凭照/字段白名单/密钥/凭据/勘误/撤销/查阅等级/深核 |
 | `verifier.py` | 公开核验：编号查询、状态辨别、旧证与勘误背书关系、泄漏扫描 |
 | `retention.py` | 回条抽事实、班次档案组装、Git 旧版工作树留存、清退编排 |
-| `demo_retention.py` | 清退与出证端到端演练（51 条断言） |
-| `tests/test_retention.py` | 18 项清退/出证安全不变量测试 |
+| `demo_retention.py` | 清退与出证端到端演练（52 条断言） |
+| `tests/test_retention.py` | 19 项清退/出证安全不变量测试 |
 
 ## 清退相关 CLI
 

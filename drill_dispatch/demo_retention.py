@@ -79,12 +79,22 @@ def order(order_id: str, item_id: str, receiver: str, purpose: str) -> dict:
     }
 
 
+def _force_rmtree(path: str) -> None:
+    """删除含只读文件（旧版工作树）的目录：失败时恢复写位后重试。"""
+    def _on_error(func, target, _exc):
+        os.chmod(os.path.dirname(target), 0o755)
+        os.chmod(target, 0o755 if os.path.isdir(target) else 0o644)
+        func(target)
+
+    shutil.rmtree(path, onerror=_on_error)
+
+
 def main() -> int:
     ed_selftest()
     print("Ed25519 RFC 8032 自检通过")
 
     if os.path.exists(ROOT):
-        shutil.rmtree(ROOT)
+        _force_rmtree(ROOT)
     os.makedirs(WORKTREE_PARENT, exist_ok=True)
     prod_jobs = os.path.join(ROOT, "prod", "jobs")
 
