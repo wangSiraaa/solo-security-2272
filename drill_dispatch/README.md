@@ -10,8 +10,12 @@
 # 端到端演练（38 条断言，覆盖题面全部场景）
 python3 drill_dispatch/demo.py
 
+# 清退与出证端到端演练（51 条断言，见下文「清退演练」）
+python3 drill_dispatch/demo_retention.py
+
 # 安全不变量单元测试
 python3 -m unittest drill_dispatch.tests.test_safety -v
+python3 -m unittest drill_dispatch.tests.test_retention -v
 
 # 验收员 CLI
 python3 -m drill_dispatch.cli --root drill_dispatch/runtime counters
@@ -99,3 +103,100 @@ runtime/
 | `cli.py` | 命令行入口 |
 | `demo.py` | 端到端演练脚本 |
 | `tests/test_safety.py` | 8 项安全不变量测试 |
+
+---
+
+# 清退演练：私人备注到期清退 + 公开出证
+
+到了按期清理私人备注的日子，仍须能证明过去真正借过哪类合成器材。
+本系统在既有哈希链柜/站之上，加一条**只存事实、不存附言**的账链，
+配合 Ed25519 签名凭据，做到「私料真删、事实可证、旧证可验、勘误可分」。
+
+## 隐喻到实体的对照
+
+| 题面隐喻 | 系统实体 |
+| --- | --- |
+| 签过的场次凭据 | 柜/站哈希链台账上的 take/check/return 回条 |
+| 借过哪类合成器材（事实） | `registry.py` 从回条白名单抽取的最小事实 `facts.jsonl` |
+| 记录内的私人备注/附言 | `notes/<fact_id>.json`，独立成文件、带到期日，不进事实账 |
+| 清退日 | 到期判断时钟 `as_of`（演示固定 2026-12-05，可重放） |
+| Git 旧版工作树 | tag `pre-purge-retention` + 只读 `git worktree` |
+| 查档柜 | `credentials.py` 的 `Registrar`：凭照、许用字段、密钥、状态账 |
+| 请求人凭照 | `enroll_subject` 登记的身份 + 可披露字段白名单 |
+| 当天能出证的核验台 | 同一 `Registrar`，私钥不出柜、公钥随凭据分发 |
+| 只含许用内容的证明 | 白名单投影后的签名凭据 `CRED-xxxxxx` |
+| 允许保留的更正 | 勘误凭据 `CORR-xxxxxx`，只改描述、不改客观标识 |
+| 当天一轮深核 | `deep_verify`，每天每证至多一轮，出 `ATT-xxxxxx` |
+| 离柜后自行重放 | `offline_verify`：仅凭据信封 + 内嵌公钥，纯标准库验签 |
+
+## 事实与附言为什么必须分账
+
+- `facts.jsonl` 只放客观动作（谁的单、哪件、哪张回条、什么时间），
+  白名单之外的字段（回条里的 `purpose`、私人 `text`）从源头进不来；
+- 每条事实有 `fact_hash`（内容哈希）与 `chain_hash`（哈希链），
+  事后改一个字节就会在 `verify_chain()` 暴露；
+- 附言单独成文件并挂到期日。**清退 = 物理删除 note 文件 + 写墓碑**，
+  事实账一个字节都不动；墓碑只留 note_id/旧哈希/删除时间，不含原文，
+  公开侧拿到墓碑也还原不出私料。
+
+## 公开凭据为什么不会指回已删内容
+
+- 凭据载荷只引用 `fact_refs`（事实号）与 `fact_hashes`，
+  绝不出现附言文件路径、note_id 或附言原文；
+- `PublicVerifier.leak_scan()` 扫描全部公开凭据、深核证与状态账，
+  一旦发现附言原文、已删 note_id 或其旧哈希即报泄漏；
+- 清退前全貌只存在于**独立的只读 Git 工作树**，该目录被 `.gitignore`
+  排除、不进公开凭据，因此公开侧没有任何索引能指回它。
+
+## 旧证与勘误怎样共存、谁替谁背书
+
+- 原证明背书**当时事实**（引用的 `fact_hash` 永不变）；
+- 勘误只覆盖**公开描述**（如 `scope_note` 措辞），客观标识
+  （单号/件号/回条号/时间/类型/服务）禁止勘误；
+- 出勘误后原证状态为 `SUPERSEDED`（描述被覆盖）而非 `REVOKED`，
+  仍是当时事实的有效见证；描述以最新勘误为准，事实仍以原证为准；
+- 勘误**不能给被撤销的原证翻案**：原证一旦 `REVOKED`，
+  关联勘误的 `original_still_proves_fact` 即为 false；
+- 撤销只针对「实际领出（take）」证明，复检/归还证明不可撤销；
+  撤销的是凭据资格，事实仍在账、哈希不变。
+
+## 查阅等级
+
+- `PUBLIC`：可正常出公开证明；
+- `SELF_ONLY`：仅本人可查，公开出证出口直接关闭，
+  但既有凭据的离线验真不受影响（签名一旦成立就独立可验）。
+
+## Ed25519 为什么是纯 Python 实现
+
+`ed25519.py` 按 RFC 8032 实现，零第三方依赖、不 fork openssl，
+持证人在只有标准库的环境里也能离线验签；`selftest()` 用 RFC 官方
+TEST 1/2 向量做字节级核对。密钥 32 字节种子，公钥随每个凭据信封分发。
+
+## 清退模块
+
+| 文件 | 职责 |
+| --- | --- |
+| `ed25519.py` | 纯 Python Ed25519 签名/验签（RFC 8032），离线可验 |
+| `registry.py` | 事实账（哈希链）+ 附言分账 + 到期清退 + 墓碑 + 防泄漏自检 |
+| `credentials.py` | 查档柜：凭照/字段白名单/密钥/凭据/勘误/撤销/查阅等级/深核 |
+| `verifier.py` | 公开核验：编号查询、状态辨别、旧证与勘误背书关系、泄漏扫描 |
+| `retention.py` | 回条抽事实、班次档案组装、Git 旧版工作树留存、清退编排 |
+| `demo_retention.py` | 清退与出证端到端演练（51 条断言） |
+| `tests/test_retention.py` | 18 项清退/出证安全不变量测试 |
+
+## 清退相关 CLI
+
+```bash
+RT=drill_dispatch/runtime_retention
+python3 -m drill_dispatch.cli ret-facts $RT/archive           # 事实账 + 验链
+python3 -m drill_dispatch.cli ret-purge $RT/archive <as_of>   # 到期清退
+python3 -m drill_dispatch.cli ret-verify $RT/desk $RT/archive CRED-000001
+python3 -m drill_dispatch.cli ret-leak  $RT/desk $RT/archive  # 公开件防泄漏
+```
+
+## 清退演练的十个阶段
+
+S1 真实领物（取件→复检→归还，回条上链）→ S2 抽事实、附言分账 →
+S3 Git 留只读旧工作树 → S4 凭照 + 白名单出证 → S5 清退日真删附言 →
+S6 离柜离线重放旧证 → S7 合规勘误与原证共存 → S8 撤销范围/事实范围/查阅等级 →
+S9 当天一轮深核 + 离柜重放 → S10 公开结果零备注、普通结案仍可出证。

@@ -1,0 +1,6 @@
+# 运行时数据不入库（清退前快照由案件仓库内的 tag/只读 worktree 留存）
+drill_dispatch/runtime/
+drill_dispatch/runtime_retention/
+.retention_worktrees/
+__pycache__/
+*.pyc
